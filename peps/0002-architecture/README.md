@@ -8,7 +8,7 @@ approvers:
   - "@phemera-dev/maintainers"
 tracking-issue: null
 created: 2026-10-01
-last-updated: 2026-11-25
+last-updated: 2026-11-30
 replaces: []
 superseded-by: []
 ---
@@ -76,9 +76,13 @@ flowchart TB
         engine["Engine"]
         db[("Postgres")]
         ui["Web UI"]
-        api["Authority API"]
+        api["API"]
+        guard["Auth Guard"]
+        cache["Cache"]
         engine --- db
-        api --> engine
+        guard --- cache
+        api --> guard
+        guard --> engine
         ui --> api
     end
 
@@ -127,10 +131,11 @@ The authority decides every access question in Phemera. It owns identities, the 
 
 The authority is composed of the following core components:
 
-- **Authority API**: Exposes at least two endpoints
+- **API**: Exposes at least two endpoints
   - A **external API** reached by the web ui and CLI on their own endpoint. Users manage assets and policies, request and approve access, and mint session admission tokens here.
   - An **internal API** on the mesh for gateways and workers. They use it to register, look up routing information, prepare sessions, obtain target credentials, and report session events. Internal API may be segmented further by functional scope and security requirements.
-- **Authorization Engine**: Serves as the central Policy Decision Point (PDP) to evaluate access requests and determine granular permissions.
+- **Auth Guard**: A middleware component positioned between the API and the engine, designed to count failed authentication attempts and blocks a combination of IP address and username in the event of excessive failed login attempts. This component enhances security by preventing brute-force attacks and unauthorized access attempts. More details can be found in [PEP-0008](../0008-auth-guard/README.md)
+- **Engine**: Serves as the central Policy Decision Point (PDP) to evaluate access requests and determine granular permissions.
 - **Postgress**: It is the authority's only source of truth. Operators run it with the guarantees a security system's database needs: replication, backups, and point-in-time recovery. No other component connects to it.
 
 ### Phemera CLI and web UI
@@ -289,10 +294,12 @@ flowchart LR
         lb["Network LB"]
         gws["Gateways"]
         ex-api["External API"]
+        auth-guard-1["Auth Guard"]
         web-ui["Web UI"]
     end
     subgraph core["Core · internal only"]
         in-api["Internal API"]
+        auth-guard-2["Auth Guard"]
         au["Engine"]
         db[("Postgres")]
         wk["Workers"]
@@ -306,8 +313,8 @@ flowchart LR
     web-ui --> ex-api
     gws --> wk
     gws --> in-api
-    ex-api --- au
-    in-api --> au
+    ex-api ---> auth-guard-1 --> au
+    in-api --> auth-guard-2 --> au
     au --- db
     wk --> in-api
     wk --> t
@@ -401,3 +408,4 @@ Supporting only the Phemera CLI and browser, as jumpgate did, would avoid protoc
 - 2026-11-24:
   - Made trust zone more explicitly
   - split authority into external and internal API as well as authority engine.
+- 2026-11-30: Add authentication guard to limit failed logins.
