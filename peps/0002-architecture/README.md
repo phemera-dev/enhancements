@@ -8,7 +8,7 @@ approvers:
   - "@phemera-dev/maintainers"
 tracking-issue: null
 created: 2026-10-01
-last-updated: 2026-11-25
+last-updated: 2026-12-03
 replaces: []
 superseded-by: []
 ---
@@ -76,9 +76,11 @@ flowchart TB
         engine["Engine"]
         db[("Postgres")]
         ui["Web UI"]
-        api["Authority API"]
+        api["API"]
+        guard["Rate Limit Middleware"]
         engine --- db
-        api --> engine
+        api --> guard
+        guard --> engine
         ui --> api
     end
 
@@ -127,10 +129,11 @@ The authority decides every access question in Phemera. It owns identities, the 
 
 The authority is composed of the following core components:
 
-- **Authority API**: Exposes at least two endpoints
+- **API**: Exposes at least two endpoints
   - A **external API** reached by the web ui and CLI on their own endpoint. Users manage assets and policies, request and approve access, and mint session admission tokens here.
   - An **internal API** on the mesh for gateways and workers. They use it to register, look up routing information, prepare sessions, obtain target credentials, and report session events. Internal API may be segmented further by functional scope and security requirements.
-- **Authorization Engine**: Serves as the central Policy Decision Point (PDP) to evaluate access requests and determine granular permissions.
+- A **Rate Limiter Middleware** positioned between the API and the engine, designed to count failed authentication attempts and blocks a combination of IP address and username in the event of excessive failed login attempts. This component enhances security by preventing brute-force attacks and unauthorized access attempts.
+- **Engine**: Serves as the central Policy Decision Point (PDP) to evaluate access requests and determine granular permissions.
 - **Postgress**: It is the authority's only source of truth. Operators run it with the guarantees a security system's database needs: replication, backups, and point-in-time recovery. No other component connects to it.
 
 ### Phemera CLI and web UI
@@ -289,10 +292,12 @@ flowchart LR
         lb["Network LB"]
         gws["Gateways"]
         ex-api["External API"]
+        rlm["Rate Limiting Middleware"]
         web-ui["Web UI"]
     end
     subgraph core["Core · internal only"]
         in-api["Internal API"]
+        auth-guard-2["Auth Guard"]
         au["Engine"]
         db[("Postgres")]
         wk["Workers"]
@@ -306,7 +311,7 @@ flowchart LR
     web-ui --> ex-api
     gws --> wk
     gws --> in-api
-    ex-api --- au
+    ex-api ---> rlm --> au
     in-api --> au
     au --- db
     wk --> in-api
@@ -319,6 +324,8 @@ Clients reside in **untrusted zones**. Every request originating from an untrust
 The **edge zone** accepts inbound connections from untrusted networks. Load balancer, web ui and gateways MUST be located in this zone.
 
 The authority offers an external and one or more internal APIs. The internal APIs MUST be isolated in **core zone** , including the authority engine and the database. The external authority API CAN be isolated in **core zone** by an operator behind a load balancer or a firewall or a similar component. Core zone MUST not be connected to untrusted zones, but MUST accept inbound connections exclusively from inside the **edge zone**. The exception to this is the external authority API if configured to be in the **edge zone**.
+
+The Rate Limiting Middleware MUST reside in the same trust zone as the API, which is typically the edge zone.
 
 Targets reached through agents MUST accept no inbound connections from Phemera at all. Agents reside in **target network** and initiate outbound connections to the PAM on its own.
 
@@ -400,4 +407,6 @@ Supporting only the Phemera CLI and browser, as jumpgate did, would avoid protoc
 - 2026-10-22: Renamed the control plane to the authority.
 - 2026-11-24:
   - Made trust zone more explicitly
-  - split authority into external and internal API as well as authority engine.
+  - Split authority into external and internal API
+  - Add authority engine.
+- 2026-12-03: Add Rate Limiting Middleware to limit failed logins.
