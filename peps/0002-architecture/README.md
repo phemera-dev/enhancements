@@ -297,6 +297,7 @@ flowchart LR
     end
     subgraph core["Core · internal only"]
         in-api["Internal API"]
+        auth-guard-2["Auth Guard"]
         au["Engine"]
         db[("Postgres")]
         wk["Workers"]
