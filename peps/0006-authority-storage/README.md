@@ -258,3 +258,4 @@ A first change adds `model`, `store` and the unit of work for every table and mo
 ## Implementation history
 
 - 2026-11-06: Draft opened in [#16](https://github.com/phemera-dev/enhancements/pull/16).
+- 2026-12-03: Names, errors and IDs changed to those of the authority's code in [#28](https://github.com/phemera-dev/enhancements/pull/28).
