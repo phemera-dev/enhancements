@@ -17,7 +17,7 @@ superseded-by: []
 
 ## Summary
 
-The authority stores its data in Postgres. This PEP defines how the authority's logic, the code that decides who gets access, reads and writes that data: how it reads rows, changes them and writes them back, and what happens when two changes to the same row collide.
+The authority stores its data in Postgres. This PEP defines how the authority reads rows, changes them and writes them back, and what happens when two changes to the same row collide.
 
 For each table there are two Go structs. One is generated from the table by a tool and uses the database driver's types, and this PEP calls it the database model. The other uses plain Go types, and this PEP calls it the code model. The logic only ever sees the code model.
 
