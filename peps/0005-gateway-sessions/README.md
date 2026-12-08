@@ -27,7 +27,7 @@ All ingress paths use the same authority and worker lifecycle:
 - A browser authenticates to the authority with its browser session credential and requests an exact session. It sends the resulting admission ticket to a session-gateway HTTPS setup endpoint, receives a gateway-hosted admission cookie, and opens the WebSocket with that cookie.
 - A native SSH client opens one SSH connection to the ssh-gateway. The ssh-gateway terminates SSH, verifies the user's public-key signature, and asks the authority to create the session for that public key and the requested scope.
 
-The ssh-gateway is trusted to report successful client authentication. The authority derives the user from the complete public key or user certificate, so the gateway cannot choose a subject independently of that authentication material. Public keys are not secret, so possession remains an assertion made by the trusted ssh-gateway in the initial API. The gateway translates the client SSH connection into a framed session stream for the SSH worker. The session-gateway routes that stream without interpreting SSH channel semantics. The worker alone connects to the target, verifies its identity, obtains the target credential, records the session, and enforces the session lease.
+The ssh-gateway is trusted to report successful client authentication. The authority derives the user from the complete public key or user certificate, so the gateway cannot choose a subject independently of that authentication material. Public keys are not secret, so possession remains an assertion made by the trusted ssh-gateway in the initial API. The gateway translates the client SSH connection into a framed session stream for the ssh-proxy, which is the worker for SSH. The session-gateway routes that stream without interpreting SSH channel semantics. The worker alone connects to the target, verifies its identity, obtains the target credential, records the session, and enforces the session lease.
 
 ## Motivation
 
@@ -116,7 +116,7 @@ flowchart LR
     end
 
     subgraph core["Internal data plane"]
-        worker["SSH worker"]
+        worker["ssh-proxy"]
     end
 
     auth["Authority"]
@@ -145,9 +145,9 @@ The authority is the only component that decides whether a session may be create
 
 The session-gateway is a ticket-aware session router. It terminates public HTTPS and WebSocket connections, accepts admission tickets from CLI users, exchanges browser admission tickets for gateway-hosted cookies, performs preliminary ticket checks, selects workers, and relays session streams. It also accepts mutually authenticated tunnels from protocol gateways. Its local ticket check rejects malformed, expired, or misrouted requests early. Authoritative admission happens when the worker redeems the ticket with the authority.
 
-The ssh-gateway is the SSH server seen by native clients. It presents Phemera's public SSH host identity, parses the logical asset and target login, verifies client public-key authentication, and requests the corresponding session from the authority. It translates allowed SSH connection-protocol messages into the framed session stream consumed by the SSH worker. The ssh-gateway sees commands, file-transfer data, and output for native SSH sessions.
+The ssh-gateway is the SSH server seen by native clients. It presents Phemera's public SSH host identity, parses the logical asset and target login, verifies client public-key authentication, and requests the corresponding session from the authority. It translates allowed SSH connection-protocol messages into the framed session stream consumed by the ssh-proxy. The ssh-gateway sees commands, file-transfer data, and output for native SSH sessions.
 
-The SSH worker owns the target side. It redeems the ticket, opens the recorder, verifies the target host identity, obtains a session credential, connects to the target, and maps the admitted session stream to target SSH channels. It holds the target credential only while it owns the session.
+The ssh-proxy owns the target side. It redeems the ticket, opens the recorder, verifies the target host identity, obtains a session credential, connects to the target, and maps the admitted session stream to target SSH channels. It holds the target credential only while it owns the session.
 
 ### User stories
 
@@ -288,7 +288,7 @@ sequenceDiagram
     actor C as CLI
     participant GW as session-gateway
     participant A as Authority
-    participant W as SSH worker
+    participant W as ssh-proxy
     participant T as SSH target
     participant R as Recording store
 
@@ -346,7 +346,7 @@ sequenceDiagram
     participant SG as ssh-gateway
     participant A as Authority
     participant GW as session-gateway
-    participant W as SSH worker
+    participant W as ssh-proxy
     participant T as SSH target
     participant R as Recording store
 
@@ -358,7 +358,7 @@ sequenceDiagram
     A->>A: Resolve key owner and check authorization
     A-->>SG: Gateway-bound admission ticket
     SG->>GW: mTLS HTTPS CONNECT with admission ticket
-    GW->>GW: Validate ingress binding and select SSH worker
+    GW->>GW: Validate ingress binding and select ssh-proxy
     GW->>W: Open mTLS session tunnel and pass ticket
     W->>A: PrepareSession with ticket
     A->>A: Consume ticket, re-check authorization, bind worker
@@ -543,7 +543,7 @@ Security tests fuzz every internet-facing parser, gRPC request parser, and sessi
 ## Rollout
 
 1. Implement the authority's login-session and proxied-session records, ticket issuance, worker stream, preparation, leases, and teardown.
-2. Add the user-facing CLI session-creation operation, the session-gateway, and an SSH worker for CLI `CONNECT` sessions.
+2. Add the user-facing CLI session-creation operation, the session-gateway, and an ssh-proxy for CLI `CONNECT` sessions.
 3. Add direct browser session creation at the authority, the session-gateway HTTPS cookie-bootstrap endpoint, and WebSocket sessions through the same gateway and worker lifecycle.
 4. Add `CreateSSHSession`, the trusted ssh-gateway, and the framed SSH event stream. Start with shell, exec, PTY, and window changes.
 5. Add optional SFTP and other recorded features after their framing and recording formats pass security review.
@@ -598,4 +598,5 @@ The authority could release a target credential during preparation. The worker w
 - 2026-10-19: First draft.
 - 2026-10-23: Replaced nested SSH with a trusted ssh-gateway, adopted the authority naming, introduced its gRPC API, and unified gateway session creation.
 - 2026-11-04: Defined opaque, server-side CLI login sessions; kept CLI and browser login credentials between each client and the authority; and added a browser admission-ticket exchange for a host-only session-gateway cookie.
+- 2026-12-08: Renamed the SSH worker to the ssh-proxy, the name that PEP-0002 and the phemera repository use.
 - 2026-12-08: Removed the note that PEP-0002 has a different name for the session-gateway, because PEP-0002 uses that name now.
