@@ -52,10 +52,10 @@ Phemera has to work in two kinds of installation. Some operators run it in Kuber
 A component's certificate carries one URI in its subject alternative names, a [SPIFFE ID](https://github.com/spiffe/spiffe/blob/main/standards/SPIFFE-ID.md). It names the installation and the component's type and instance:
 
 ```
-spiffe://phemera.example.com/ssh-worker/5d2c9b0e
+spiffe://phemera.example.com/ssh-proxy/5d2c9b0e
 ```
 
-In this example, `phemera.example.com` is the installation, which SPIFFE calls the trust domain. `ssh-worker` is the type. `5d2c9b0e` is the instance, which tells two components of one type apart.
+In this example, `phemera.example.com` is the installation, which SPIFFE calls the trust domain. `ssh-proxy` is the type. `5d2c9b0e` is the instance, which tells two components of one type apart.
 
 The part before the type is the same for all components of an installation. This PEP calls it the installation's ID prefix.
 
@@ -186,7 +186,7 @@ The types are:
 | `authority` | The authority |
 | `session-gateway` | The session-gateway of PEP-0005 |
 | `ssh-gateway` | The ssh-gateway of PEP-0005 |
-| `ssh-worker` | The SSH worker of PEP-0005 |
+| `ssh-proxy` | The ssh-proxy of PEP-0005 |
 
 A PEP that adds a component adds its type.
 
@@ -212,8 +212,8 @@ Each connection in PEP-0005 expects these types:
 
 | Connection | The side that connects expects | The side that accepts expects |
 |---|---|---|
-| A gateway or a worker to the authority | `authority`, any instance | `session-gateway`, `ssh-gateway` or `ssh-worker`. The method decides which |
-| The session-gateway to a worker | `ssh-worker`, the instance that the authority listed | `session-gateway` |
+| A gateway or a worker to the authority | `authority`, any instance | `session-gateway`, `ssh-gateway` or `ssh-proxy`. The method decides which |
+| The session-gateway to a worker | `ssh-proxy`, the instance that the authority listed | `session-gateway` |
 | The ssh-gateway to the session-gateway | `session-gateway` | `ssh-gateway`. The request then has to come from the instance that the ticket names |
 
 The authority accepts no caller of the type `authority`. Joining is the one call without a certificate, and renewal accepts each of the three other types.
@@ -478,7 +478,7 @@ With certificates from the authority, a gateway or a worker learns the ID prefix
 ## Security considerations
 
 - Trust boundaries. When the authority hands out certificates, it decides alone who is a component. With OpenBao, the PKI there and everyone who can change it or sign with it can create a component too. With SPIRE, the decision moves to SPIRE: the SPIRE server, a CA above it, everyone who can register workloads in the trust domain and everyone who can start a workload that matches a registration can create a component of any type, the authority included. A SPIRE agent that is taken over can get the identities of all workloads registered for its host. These parts join the ones that [PEP-0004](../0004-scope-and-assumptions/README.md) names as trusted, and restricting them is the operator's responsibility.
-- Privilege. An identity of the type `ssh-worker` can receive credentials for targets, and one of the type `ssh-gateway` can ask for a session as any user whose public key it knows, both within the limits of PEP-0005. Creating a join token, removing a component, changing the list of trusted CA certificates and replacing the CA each need a permission of their own. A token is bound to one type and one instance, and never to the type `authority`. A component can't choose its type or its instance. An identity isn't limited to a part of the targets: every `ssh-worker` can offer itself for every session.
+- Privilege. An identity of the type `ssh-proxy` can receive credentials for targets, and one of the type `ssh-gateway` can ask for a session as any user whose public key it knows, both within the limits of PEP-0005. Creating a join token, removing a component, changing the list of trusted CA certificates and replacing the CA each need a permission of their own. A token is bound to one type and one instance, and never to the type `authority`. A component can't choose its type or its instance. An identity isn't limited to a part of the targets: every `ssh-proxy` can offer itself for every session.
 - Credentials and secrets. A join token is shown once, stored as a digest and never logged. With certificates from the authority, a component's private key is created on that component, stays there, is readable only by its user and is replaced at every renewal. With SPIRE, the SPIRE agent creates the key. The authority's own key exists only in memory. When the authority keeps the CA, its key is encrypted in Postgres, and whatever decrypts it is as powerful as the key. With OpenBao, the CA key isn't in Phemera, but the authority's access to OpenBao can create any identity of the installation.
 - Audit. The authority records the creation and the use of a join token and every refused use of one that exists, every certificate that it had signed with its ID and lifetime, a renewal with an older certificate, every removed component and whether an administrator or the authority removed it, every change to the list of trusted CA certificates and each step when the CA is replaced. With SPIRE, it records the first time it sees an ID.
 - Failure behavior. Every failure ends in a refusal. Without the signer, nobody joins or renews. Without the authority, nobody renews. Without the SPIRE agent, a component gets no new certificate. In each case the existing certificates work until they expire, and then the components refuse each other. An expired certificate is never accepted, and a connection doesn't outlive the certificate it was opened with.
@@ -551,7 +551,6 @@ Steps 1 and 2 are part of the first version in which components talk to each oth
 ## Unresolved questions
 
 - What encrypts the CA key in Postgres when the authority keeps the CA? The SSH CAs and the key for admission tickets of PEP-0005 need the same answer. That may be a PEP of its own, and step 1 of the rollout waits for it.
-- What are the type names? PEP-0002 says web-gateway and ssh-proxy, PEP-0005 says session-gateway and SSH worker. The table of types uses PEP-0005's.
 - Are 24 hours for a certificate, one hour for a join token and one hour for the authority's own certificate the right defaults, and seven days the right upper limit?
 - How does the authority notice two running components with one ID? It would show in the streams that PEP-0005 defines.
 - Do PEP-0005's leases hold when gateways and workers have to open their streams to the authority again at least once an hour?
