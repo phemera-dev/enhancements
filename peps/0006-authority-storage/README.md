@@ -21,7 +21,7 @@ The authority stores its data in Postgres. This PEP defines how the authority re
 
 For each table there are two Go structs. One is generated from the table by [sqlc](https://sqlc.dev) and uses the database driver's types, and this PEP calls it the *database model*. The other uses plain Go types, and this PEP calls it the *code model*. The logic only ever sees the code model.
 
-A method that changes data doesn't run its own SQL. It puts each write on a list, which this PEP calls a *unit of work (uow)*, and then calls `Commit`, which opens a transaction, runs the SQL for every write on the list and commits. Every `UPDATE` and `DELETE` in that transaction checks that the row is still at the version the method read. If it isn't, `Commit` returns an error, the API answers with the status code `aborted`, and the client reads the data again before it sends the change again.
+A method that changes data doesn't run its own SQL. It puts each write on a list, which this PEP calls a *unit of work (uow)*, and then calls `Commit`, which opens a transaction, runs the SQL for every write on the list and commits. Every `UPDATE` and `DELETE` in that transaction checks that the row is still at the version the method read. If it isn't, `Commit` returns an error, the API answers with the status code `aborted`, and the client reads the data again before it sends the change again. This is called optimistic concurrency control, because it locks nothing and only checks for a collision when it writes.
 
 Queries that don't return one table's rows, like a list with a join, return a struct shaped like the query result, which this PEP calls a *read model*.
 
@@ -92,8 +92,8 @@ The API answers `model.ErrChangedSinceRead` with the status code `aborted`. Sinc
 
 This design adds two packages. A check in CI enforces which code may import which:
 
-- `model` holds the code models, the read models and the error values. It also declares the interfaces for the unit of work and its per-table types. It imports no other package of the authority.
-- `store` runs the SQL and implements the interfaces that `model` declares. It converts between database models and code models, and it holds the unit of work. It's the only code that imports the database driver and the generated queries.
+- `model` holds the code models, the read models and the error values. It also declares the interfaces for the unit of work and its per-table types. It has to stay free of the database and the logic, so it imports no other package of the authority, but it may import shared helper code, such as data types that the whole repository uses.
+- `store` runs the SQL and implements the interfaces that `model` declares. It converts between database models and code models, and it holds the unit of work. It's the only code that imports the database driver and `sqlc`, the package that holds the generated database models and queries.
 - The logic imports `model`. It gets the unit of work as the interface `model.UnitFactory`, and it declares a small interface for the reads that it needs, so that its tests can use a fake.
 - The API handlers import `model` and the logic.
 
@@ -114,7 +114,7 @@ type User struct {
 
 A code model holds no slices of other code models. A user doesn't carry their sessions. A session carries its user's ID instead. A method that needs a user and their sessions reads the user with `FindByID` and the sessions with a query for that user's ID, and a page that shows both at once gets a read model with a join, which returns them in one query. Each session is written through its own `Add`, `Update` and `Remove`, so `Update(user)` never touches a session. That keeps the code models small and avoids loading every session whenever a user is read.
 
-The code that creates a code model also assigns its ID, so that a method can put a user and a session that points to that user on the list in the same unit. Each type has its own ID type, like `UserID` and `ProjectID`, so the compiler refuses a project's ID where a user's ID belongs. IDs are version 4 UUIDs, which are random. A version 7 UUID starts with its creation time. IDs appear in the API, so it would show when a row was created.
+The code that creates a code model also assigns its ID, so that a method can put a user and a session that points to that user on the list in the same unit. Each type has its own ID type, like `UserID` and `ProjectID`, so the compiler refuses a project's ID where a user's ID belongs. IDs are version 4 UUIDs. They are random, so an ID that appears in the API doesn't show when its row was created.
 
 ### The version
 
