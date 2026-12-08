@@ -19,7 +19,7 @@ superseded-by: []
 
 This PEP defines how Phemera turns an authenticated client request into a proxied session. A client or ingress gateway presents authentication material to the authority and asks it to create a session for an exact asset, protocol, action, and qualifier such as an SSH login. The authority derives the user, checks current authorization, and returns a short-lived, single-use admission ticket. The session-gateway selects a compatible worker, and the worker redeems the ticket before it receives target details or a target credential.
 
-PEP-0002 names the central decision-making component the `authority`; this PEP uses that name throughout. PEP-0002 calls the HTTPS entry point the `web-gateway`. This PEP proposes `session-gateway` because the component routes browser sessions, CLI tunnels, and tunnels opened by protocol gateways.
+PEP-0002 names the central decision-making component the `authority` and the HTTPS entry point the `session-gateway`. This PEP uses both names throughout. In this PEP, the session-gateway routes browser sessions, CLI tunnels, and tunnels opened by protocol gateways.
 
 All ingress paths use the same authority and worker lifecycle:
 
@@ -599,3 +599,4 @@ The authority could release a target credential during preparation. The worker w
 - 2026-10-23: Replaced nested SSH with a trusted ssh-gateway, adopted the authority naming, introduced its gRPC API, and unified gateway session creation.
 - 2026-11-04: Defined opaque, server-side CLI login sessions; kept CLI and browser login credentials between each client and the authority; and added a browser admission-ticket exchange for a host-only session-gateway cookie.
 - 2026-12-08: Renamed the SSH worker to the ssh-proxy, the name that PEP-0002 and the phemera repository use.
+- 2026-12-08: Removed the note that PEP-0002 has a different name for the session-gateway, because PEP-0002 uses that name now.
