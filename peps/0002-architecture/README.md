@@ -8,7 +8,7 @@ approvers:
   - "@phemera-dev/maintainers"
 tracking-issue: null
 created: 2026-10-01
-last-updated: 2026-11-25
+last-updated: 2026-12-08
 replaces: []
 superseded-by: []
 ---
@@ -20,7 +20,7 @@ superseded-by: []
 Phemera is a cloud native privileged access management (PAM) system. It grants just-in-time (JIT), just-enough (JEA) access to infrastructure assets such as servers, databases, remote desktops, and Kubernetes clusters. Users hold no standing credentials. Access is requested, approved, limited in time and scope, injected into the session by Phemera, and recorded.
 
 This PEP records the high-level architecture the maintainers agreed on. An authority backed by Postgres makes every access decision and is managed through a CLI and a web UI via dedicated endpoints.
-A data plane carries the actual sessions. It has one web-gateway, plus optional protocol gateways that let native tools such as `ssh` or an RDP client connect without a Phemera client. The gateways hand sessions to workers. A worker is either a proxy that reaches its targets directly or a broker that reaches them through an agent running near the target. Optionally, a network load balancer in front of the data plane routes each port to the matching gateway.
+A data plane carries the actual sessions. It has one session-gateway, plus optional protocol gateways that let native tools such as `ssh` or an RDP client connect without a Phemera client. The gateways hand sessions to workers. A worker is either a proxy that reaches its targets directly or a broker that reaches them through an agent running near the target. Optionally, a network load balancer in front of the data plane routes each port to the matching gateway.
 
 The design follows [jumpgate](https://github.com/trevex/jumpgate), an earlier project by one of the maintainers, and extends it with protocol gateways for native clients. The ssh-gateway takes its model from [Warpgate](https://github.com/warp-tech/warpgate), an open source SSH and HTTP bastion that accepts unmodified SSH clients. External secret stores such as OpenBao and external audit log sinks are planned and shape the design, but their details are left to future PEPs.
 
@@ -86,7 +86,7 @@ flowchart TB
 
     subgraph dp["Data plane"]
         subgraph gw["Gateways"]
-            web["web-gateway<br>:443"]
+            web["session-gateway<br>:443"]
             sshgw["ssh-gateway<br>:22"]
             rdpgw["rdp-gateway<br>:3389"]
         end
@@ -143,7 +143,7 @@ A layer 4 load balancer is the single public entry point for session traffic. It
 
 | Port | Gateway | Typical clients |
 |---|---|---|
-| 443 | web-gateway | Phemera CLI, browser sessions, `kubectl` |
+| 443 | session-gateway | Phemera CLI, browser sessions, `kubectl` |
 | 22 | ssh-gateway | `ssh`, `scp`, `sftp`, SSH automation |
 | 3389 | rdp-gateway | Native RDP clients |
 | 5432 | pg-gateway | `psql` and other Postgres clients |
@@ -154,9 +154,9 @@ The load balancer passes TCP through unchanged, so TLS and protocol handshakes t
 
 Gateways are the only data plane components exposed to users. They admit sessions and route them to a worker. They hold no credentials to targets and keep no authorization state beyond the session they are carrying.
 
-The **web-gateway** carries all HTTPS-based session traffic. It accepts tunneled sessions from the CLI, WebSocket sessions from the browser, and Kubernetes API requests from `kubectl`. Each request carries a short-lived admission token minted by the authority. The web-gateway verifies the token, selects a worker that serves the session's protocol, and relays bytes between the client and the worker. It does not terminate the target protocol, so adding a protocol that can be tunneled over HTTPS needs a new worker but no web-gateway change.
+The **session-gateway** carries all HTTPS-based session traffic. It accepts tunneled sessions from the CLI, WebSocket sessions from the browser, and Kubernetes API requests from `kubectl`. Each request carries a short-lived admission token minted by the authority. The session-gateway verifies the token, selects a worker that serves the session's protocol, and relays bytes between the client and the worker. It does not terminate the target protocol, so adding a protocol that can be tunneled over HTTPS needs a new worker but no session-gateway change.
 
-**Protocol gateways** accept native clients on the protocol's own port. A native client cannot present a Phemera admission token, so a protocol gateway speaks enough of its protocol to authenticate the user and find out which asset and login the user wants. It then asks the authority to admit the session and hands it to a worker as the web-gateway would. The ssh-gateway, pg-gateway and rdp-gateway are the first expected protocol gateways. Others are added when a protocol has enough users of native tooling to justify one.
+**Protocol gateways** accept native clients on the protocol's own port. A native client cannot present a Phemera admission token, so a protocol gateway speaks enough of its protocol to authenticate the user and find out which asset and login the user wants. It then asks the authority to admit the session and hands it to a worker as the session-gateway would. The ssh-gateway, pg-gateway and rdp-gateway are the first expected protocol gateways. Others are added when a protocol has enough users of native tooling to justify one.
 
 #### Workers
 
@@ -194,7 +194,7 @@ Gateways, workers, agents, and the authority talk to each other over a mutually 
 
 ## Design details
 
-### How a session flows through the web-gateway
+### How a session flows through the session-gateway
 
 The CLI and browser path is the reference flow. The authority authorizes twice: once when it mints the admission token, and again when the worker prepares the session. The second check closes the gap between minting and connecting, and binds the session to the worker that will carry it.
 
@@ -203,7 +203,7 @@ sequenceDiagram
     autonumber
     actor U as User (CLI or browser)
     participant AU as Authority
-    participant GW as web-gateway
+    participant GW as session-gateway
     participant W as Worker
     participant T as Target
 
@@ -246,7 +246,7 @@ sequenceDiagram
     AU->>AU: Check grants and policies
     AU-->>SG: Admission for this session
     SG->>W: Hand session to worker over mesh
-    Note over W,T: From here the flow matches the web-gateway path:<br>prepare, verify target, obtain credential, proxy, record
+    Note over W,T: From here the flow matches the session-gateway path:<br>prepare, verify target, obtain credential, proxy, record
 ```
 
 This section is illustrative. Where a protocol PEP exists, it is the reference for that protocol's flow and takes precedence over this section.
@@ -263,7 +263,7 @@ The broker and agent pair reverses the direction of the connection so Phemera ne
 
 ```mermaid
 flowchart LR
-    kubectl["kubectl"] --> web["web-gateway"]
+    kubectl["kubectl"] --> web["session-gateway"]
     web -->|"mesh"| broker["k8s-broker"]
     agent["Agent<br>inside target cluster"] -.->|"1 · dials out, mesh mTLS"| broker
     broker -->|"2 · session over the agent's tunnel"| agent
@@ -364,7 +364,7 @@ This PEP defines no code. Each component PEP includes its own test plan, and an 
 The architecture is built incrementally through component PEPs. A likely order, subject to those PEPs:
 
 1. Authority with Postgres, CLI, and web UI (optional, API/CLI first).
-2. web-gateway and a first proxy worker.
+2. session-gateway and a first proxy worker.
 3. Broker and agent for targets without inbound access.
 4. Protocol gateways for native clients, starting with SSH.
 5. External secret stores and audit log sinks.
@@ -401,3 +401,4 @@ Supporting only the Phemera CLI and browser, as jumpgate did, would avoid protoc
 - 2026-11-24:
   - Made trust zone more explicitly
   - split authority into external and internal API as well as authority engine.
+- 2026-12-08: Renamed the web-gateway to the session-gateway, the name that PEP-0005 and the phemera repository use.
