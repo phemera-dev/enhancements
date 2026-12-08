@@ -8,7 +8,7 @@ approvers:
   - "@phemera-dev/maintainers"
 tracking-issue: null
 created: 2026-10-02
-last-updated: 2026-11-04
+last-updated: 2026-12-08
 replaces: []
 superseded-by: []
 ---
@@ -430,7 +430,7 @@ Cross-project governance through an OrgRole follows the same rule but resolves O
 
 Whatever exact versioned schema the future API PEP chooses, the authority validates Role and OrgRole documents when they are written. Unknown permission fields, unknown protocol sections, invalid values, omitted asset selectors, and invalid field combinations are rejected rather than ignored.
 
-At evaluation time, the authority uses the behavior defined for the relevant typed field. For example, the SSH worker PEP defines how a role expresses permitted accounts, while the Kubernetes worker PEP defines how a role expresses groups or users to impersonate. There is no common wildcard or string-matching language across these schemas.
+At evaluation time, the authority uses the behavior defined for the relevant typed field. For example, the PEP for the ssh-proxy, which is the worker for SSH, defines how a role expresses permitted accounts, while the PEP for the Kubernetes worker defines how a role expresses groups or users to impersonate. There is no common wildcard or string-matching language across these schemas.
 
 Protocol-specific exclusions are not part of the MVP. When added, they must be declared explicitly in the Role spec as part of the relevant typed protocol permission, following the role-local precedent of Teleport's [`allow` and `deny` conditions](https://goteleport.com/docs/reference/access-controls/roles/). An exclusion narrows that protocol permission; it is not a generic deny rule that overrides grants from other bindings. The worker PEP for the protocol and a future data-model update will define the concrete fields, enforcement point, and combination behavior.
 
@@ -503,5 +503,6 @@ Deny rules that override grants from other bindings would allow carving exceptio
 
 ## Implementation history
 
+- 2026-12-08: Renamed the SSH worker to the ssh-proxy, the name that PEP-0002 and the phemera repository use.
 - 2026-11-04: Incorporated maintainer meeting decisions: authority terminology, typed Role and OrgRole specs, project administration and recovery, project-qualified shared-group references, project-owned assets, illustrative declarative configuration, and one-time bootstrap with MFA-protected local login.
 - 2026-10-02: First draft, based on the model agreed in several maintainer meetings.
