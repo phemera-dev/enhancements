@@ -53,6 +53,7 @@ Run `scripts/validate-peps.py` locally before pushing. CI runs the same checks.
 | [0004](peps/0004-scope-and-assumptions/README.md) | Scope, assumptions and operator responsibilities | draft | @The127 |
 | [0005](peps/0005-gateway-sessions/README.md) | Gateway routing and session lifecycle | draft | @trevex |
 | [0006](peps/0006-authority-storage/README.md) | How the authority stores and changes data | draft | @The127 |
+| [0008](peps/0008-audit-log/README.md) | The audit log | draft | @The127 |
 <!-- END PEP INDEX -->
 
 ## Contributing
