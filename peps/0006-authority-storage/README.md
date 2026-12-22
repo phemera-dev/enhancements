@@ -8,7 +8,7 @@ approvers:
   - "@phemera-dev/maintainers"
 tracking-issue: null
 created: 2026-11-06
-last-updated: 2026-11-06
+last-updated: 2026-12-22
 replaces: []
 superseded-by: []
 ---
@@ -31,19 +31,19 @@ The logic has to be easy to read and to test, and it must never lose a change. W
 
 - The logic fills up with database details. "This user has no local password" becomes a check for `NULL`, and "unknown user" becomes the driver's error for an empty result. Logic written like that only runs against a real Postgres, so even a test for a permission check needs a database.
 - Nothing detects a lost update. When two admins change the same role at the same time, the second `UPDATE` overwrites the first, and nobody decided that. In a system that grants access, that's a security problem rather than a nuisance.
-- The audit log has to record every change in the same transaction as the change itself, which means that some code has to know, before the transaction commits, exactly which rows it is about to write.
+- The audit log has to record an action in the same transaction as the changes of that action, which means that a method has to be able to put its audit event and its changes into one transaction.
 
 ### Goals
 
 - The logic uses no database type and gets no database error.
 - Every change runs in one transaction, so either all of it is written or none of it.
 - An update or delete of a row that changed since the logic read it fails instead of overwriting the row.
-- Before a transaction commits, the code knows which rows it inserts, updates and deletes, so the audit log can record them in the same transaction.
+- A method writes its audit event in the same transaction as its changes.
 - Queries with joins, lists and counts don't have to go through the code models.
 
 ### Non-goals
 
-- How the audit log stores and protects its events. That's a PEP of its own, still to be written.
+- What an audit event holds and how the audit log stores and protects its events. That's [PEP-0008](../0008-audit-log/README.md).
 - Event sourcing, a second database for reads, and caching.
 - Which tables exist and what they hold. That's PEP-0003, the data model.
 
@@ -77,7 +77,7 @@ The API answers `model.ErrConflict` with the status code `aborted`. Since nothin
 
 - An admin changes a role's permissions in the web UI while another admin changes the same role from the CLI. The second change fails with `aborted`, and the UI shows the role as it is now and asks the admin to apply the change again.
 - A contributor writes the method that revokes a binding. The method reads the binding, checks that the caller may revoke it, puts the delete on the list and calls `Commit`. Its test uses a fake store and runs without Postgres.
-- An auditor wants to know which rows an approval changed. The audit event lists them, because `Commit` knew every pending write when it wrote the event.
+- An auditor wants to know who approved an access request. The approval and its audit event were committed in one transaction, so the event exists whenever the approval does.
 
 ### Risks and mitigations
 
@@ -169,7 +169,7 @@ When the `UPDATE` or the `DELETE` matches no row, `store` runs a `SELECT` for th
 
 A unique constraint that refuses an `INSERT` or `UPDATE` is a conflict too, because it means another transaction used the value after the method checked that it was free, and `Commit` returns `model.ErrConflict` for it.
 
-Once the audit log PEP says what an event holds, `Commit` writes the audit events for the list in the same transaction before it commits. Until then it only commits. Postgres aborts the whole transaction on the first error, so when one write fails, none of the writes is kept, and a unit can't be used again after `Commit`, whether it succeeded or not.
+A method that has to leave an audit event puts the event on the list like any other write, and `Commit` writes it in the same transaction. Postgres aborts the whole transaction on the first error, so when one write fails, none of the writes is kept, and a unit can't be used again after `Commit`, whether it succeeded or not.
 
 A method must not read a row it has a pending write for, because the read would return the old data. A method that has to read after writing calls `Commit` first and then creates a new unit.
 
@@ -206,8 +206,8 @@ The tool that generates the database models also generates such a struct for eve
 
 - Trust boundaries: none move. Only the authority connects to Postgres, as PEP-0002 says.
 - Privilege: none granted. The version check prevents a lost update. Without it, two concurrent changes to a role or a binding could widen access without anyone deciding so.
-- Credentials and secrets: code models hold password and token hashes, never the plaintext. A code model with a secret field has no `String` method, so it can't be printed into a log by accident. The audit events hold the table, the ID and the kind of write, no column values.
-- Audit: `Commit` knows every write before it commits, which is what lets the audit log record every change in the same transaction. Whether an event can be skipped or forged is for the audit log PEP.
+- Credentials and secrets: code models hold password and token hashes, never the plaintext. A code model with a secret field has no `String` method, so it can't be printed into a log by accident. What an audit event may hold is in PEP-0008.
+- Audit: an audit event is a write on the list, so it is committed with the changes of its action or not at all. Which actions leave an event, and whether an event can be skipped or forged, is for PEP-0008.
 - Failure behavior: a conflict, a lost connection or a failed audit write rolls the transaction back. No partial change reaches the database. A failed change never grants anything.
 - Threat model: a client that sends the same change twice at once gets one success and one `aborted`. This design doesn't protect against a compromised authority replica, because the version check runs inside the replica. Postgres hardening is the operator's job, as PEP-0004 says.
 
@@ -234,7 +234,7 @@ A first change adds `model`, `store` and the unit of work for every table and mo
 
 ## Alternatives
 
-- Keep the generated types in the logic and convert only the IDs. It's the least code, but it solves none of the three problems in the motivation. The `NULL` and empty-result checks stay in the logic and keep its tests on Postgres, nothing detects a lost update, and no code knows what a transaction writes, so the audit log has nothing to record. It also ties every signature in the logic to the generated code, which changes whenever a column or a query does.
+- Keep the generated types in the logic and convert only the IDs. It's the least code, but it solves none of the three problems in the motivation. The `NULL` and empty-result checks stay in the logic and keep its tests on Postgres, nothing detects a lost update, and a method's changes and its audit event don't share a transaction. It also ties every signature in the logic to the generated code, which changes whenever a column or a query does.
 - Define the code models next to the logic and let `store` import them from there. This works, but then `store` can call the logic, and nothing stops a contributor from doing that. A `model` package that imports nothing keeps the two apart.
 - Run each write at once, with `Begin` opening the transaction. A method can then read what it wrote, and locks work the usual way. The cost is a transaction that stays open while the method runs, and a `Rollback` that every method has to defer.
 - A callback instead of a unit, like `store.Do(ctx, func(tx) error)`. Nobody can forget `Commit`, but a method with more than two steps becomes a closure inside a closure.
@@ -245,8 +245,9 @@ A first change adds `model`, `store` and the unit of work for every table and mo
 
 ## Unresolved questions
 
-- How the list of pending writes becomes audit events, and whether a write like `RemoveExpired` produces one event or one per row. That's for the audit log PEP, but it has to be settled before the audit log is built.
+None.
 
 ## Implementation history
 
 - 2026-11-06: Draft opened in [#16](https://github.com/phemera-dev/enhancements/pull/16).
+- 2026-12-22: Audit events are written by the method that performs the action, as PEP-0008 defines.
